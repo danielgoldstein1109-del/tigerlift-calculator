@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Калькулятор и «Тигры в небе»</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 28px; color: #fff3da; background: radial-gradient(ellipse at 30% 20%, #282748, #100e20 65%); font: 16px system-ui, sans-serif; }
+  main { width: min(1120px, 100%); }
+  h1 { margin: 0 0 22px; font-size: clamp(2.4rem, 8vw, 6rem); font-weight: 900; line-height: .96; letter-spacing: -.075em; }
+  .layout { display: grid; grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); gap: 18px; }
+  section { border: 1px solid #ffffff27; border-radius: 22px; overflow: hidden; background: #1c192e; }
+  .sky { position: relative; }
+  canvas { width: 100%; aspect-ratio: 720 / 450; display: block; touch-action: none; }
+  .score { position: absolute; top: 14px; right: 14px; background: #181629; padding: 7px 12px; border-radius: 10px; font-variant-numeric: tabular-nums; }
+  .controls { min-height: 68px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 16px; }
+  .controls span { color: #d3cbdf; font-size: .9rem; }
+  .calculator { padding: 22px; }
+  .game-title { margin: 0; padding: 12px 16px; font-size: 1.15rem; }
+  .display { display: grid; align-content: end; gap: 5px; min-height: 106px; margin-bottom: 14px; padding: 14px; border: 1px solid #ffffff27; border-radius: 12px; background: #110f20; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+  #expression { color: #d3cbdf; min-height: 1.4em; }
+  #result { color: #fff3da; font-size: clamp(1.35rem, 5vw, 2.7rem); line-height: 1.1; }
+  .keys { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  button { cursor: pointer; border: 0; border-radius: 10px; background: #ffb84f; color: #231329; min-height: 42px; padding: 6px 12px; font: 750 1rem system-ui; }
+  .keys button { min-height: 49px; padding: 4px; background: #302943; color: #fff3da; font-size: 1.25rem; }
+  .keys .function { background: #473957; }
+  .keys .operation { background: #653d56; }
+  .keys .equals { background: #ffb84f; color: #231329; }
+  .keys button:hover { filter: brightness(1.25); }
+  button:hover { background: #ffd894; }
+  :focus-visible { outline: 3px solid #70e4ff; outline-offset: 3px; }
+  @media (max-width: 760px) { body { padding: 16px; } .layout { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Калькулятор</h1>
+  <div class="layout">
+    <section class="calculator" aria-label="Калькулятор">
+      <div class="display">
+        <div id="expression"></div>
+        <output id="result" aria-live="polite">0</output>
+      </div>
+      <div class="keys">
+        <button type="button" data-key="clear" class="function" aria-label="Сбросить">AC</button>
+        <button type="button" data-key="back" class="function" aria-label="Удалить цифру">⌫</button>
+        <button type="button" data-key="sign" class="function" aria-label="Сменить знак">±</button>
+        <button type="button" data-key="/" class="operation" aria-label="Разделить">÷</button>
+        <button type="button" data-key="7">7</button>
+        <button type="button" data-key="8">8</button>
+        <button type="button" data-key="9">9</button>
+        <button type="button" data-key="*" class="operation" aria-label="Умножить">×</button>
+        <button type="button" data-key="4">4</button>
+        <button type="button" data-key="5">5</button>
+        <button type="button" data-key="6">6</button>
+        <button type="button" data-key="-" class="operation" aria-label="Вычесть">−</button>
+        <button type="button" data-key="1">1</button>
+        <button type="button" data-key="2">2</button>
+        <button type="button" data-key="3">3</button>
+        <button type="button" data-key="+" class="operation" aria-label="Сложить">+</button>
+        <button type="button" data-key="0">0</button>
+        <button type="button" data-key="00">00</button>
+        <button type="button" data-key="." aria-label="Десятичная запятая">,</button>
+        <button type="button" data-key="=" class="equals" aria-label="Вычислить">=</button>
+      </div>
+    </section>
+    <section aria-label="Игра Тигры в небе">
+      <h2 class="game-title">Тигры в небе</h2>
+      <div class="sky">
+        <canvas id="sky" width="720" height="450" aria-label="Тигр на летящем слоне"></canvas>
+        <div class="score">Очки <span id="score">0</span></div>
+      </div>
+      <div class="controls">
+        <button id="start" type="button">Начать полёт</button>
+        <span id="flightStatus">Нажимай пробел или тапай по небу, чтобы взлететь.</span>
+      </div>
+    </section>
+  </div>
+</main>
+<script>
+  const byId = id => document.getElementById(id);
+  const operations = {
+    '+': { symbol: '+', apply: (a, b) => a + b },
+    '-': { symbol: '−', apply: (a, b) => a - b },
+    '*': { symbol: '×', apply: (a, b) => a * b },
+    '/': { symbol: '÷', apply: (a, b) => a / b },
+  };
+  let entry = '0', accumulator = null, pending = null, replaceEntry = true;
+  let previousOperation = null, expression = '', error = '';
+
+  function formatEntry(value) {
+    return String(value).replace('.', ',');
+  }
+
+  function renderCalculator() {
+    byId('expression').textContent = expression;
+    byId('result').textContent = error || formatEntry(entry);
+  }
+
+  function resetCalculator() {
+    entry = '0';
+    accumulator = null;
+    pending = null;
+    replaceEntry = true;
+    previousOperation = null;
+    expression = '';
+    error = '';
+  }
+
+  function evaluate(left, operator, right) {
+    expression = formatEntry(left) + ' ' + operations[operator].symbol + ' ' + formatEntry(right) + ' =';
+    const result = operations[operator].apply(left, right);
+    if (!Number.isFinite(result)) {
+      error = operator === '/' && right === 0 ? 'Деление на ноль' : 'Число слишком большое';
+      return false;
+    }
+    entry = String(Number(result.toPrecision(15)));
+    return true;
+  }
+
+  function press(key) {
+    if (error || key === 'clear') resetCalculator();
+
+    if (/^\d{1,2}$/.test(key) || key === '.') {
+      if (replaceEntry) {
+        entry = '0';
+        replaceEntry = false;
+        previousOperation = null;
+        if (!pending) expression = '';
+      }
+      if (key === '.') {
+        if (!entry.includes('.') && entry.length < 17) entry += '.';
+      } else {
+        const updated = (entry + key).replace(/^(-?)0+(?=\d)/, '$1');
+        if (updated.length <= 17) entry = updated;
+      }
+    } else if (key === 'sign') {
+      if (replaceEntry && pending) entry = '0';
+      entry = entry.startsWith('-') ? entry.slice(1) : '-' + entry;
+      replaceEntry = false;
+      previousOperation = null;
+      if (!pending) expression = '';
+    } else if (key === 'back' && !replaceEntry) {
+      entry = entry.slice(0, -1);
+      if (entry === '' || entry === '-') entry = '0';
+    } else if (Object.hasOwn(operations, key)) {
+      if (!pending || replaceEntry || evaluate(accumulator, pending, Number(entry))) {
+        accumulator = Number(entry);
+        pending = key;
+        replaceEntry = true;
+        previousOperation = null;
+        expression = formatEntry(entry) + ' ' + operations[key].symbol;
+      }
+    } else if (key === '=') {
+      if (pending) {
+        previousOperation = { operator: pending, right: Number(entry) };
+        evaluate(accumulator, pending, previousOperation.right);
+        accumulator = null;
+        pending = null;
+        replaceEntry = true;
+      } else if (previousOperation) {
+        evaluate(Number(entry), previousOperation.operator, previousOperation.right);
+      }
+    }
+    renderCalculator();
+  }
+
+  for (const button of document.querySelectorAll('[data-key]')) {
+    button.addEventListener('click', () => press(button.dataset.key));
+  }
+  document.addEventListener('keydown', event => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === 'Enter' && event.target.closest('#start')) return;
+    const aliases = { ',': '.', Enter: '=', Escape: 'clear', Delete: 'clear', Backspace: 'back' };
+    const key = aliases[event.key] ?? event.key;
+    if (/^[0-9.+*/=\-]$/.test(key) || ['clear', 'back'].includes(key)) {
+      event.preventDefault();
+      press(key);
+    }
+  });
+
+  const canvas = byId('sky');
+  const ctx = canvas.getContext('2d');
+  const start = byId('start');
+  const status = byId('flightStatus');
+  const sky = ctx.createLinearGradient(0, 0, 0, 450);
+  sky.addColorStop(0, '#24234e');
+  sky.addColorStop(.58, '#ad577e');
+  sky.addColorStop(1, '#ffab77');
+  const stars = Array.from({ length: 60 }, (_, i) => [(i * 197 + 31) % 720, (i * 71) % 260, 1 + i % 3]);
+  const drones = [];
+  let state = 'idle', score = 0, y = 216, speed = 0, spawn = 0, previous = 0, scenery = 0, crashedAt = 0;
+
+  function ellipse(x, y, rx, ry, color) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function landscape() {
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, 720, 450);
+    for (const [x, y, size] of stars) {
+      ctx.fillStyle = '#fff5dd88';
+      ctx.fillRect(x, y, size, size);
+    }
+    ellipse(555, 155, 73, 73, '#ffb28e');
+    ellipse(555, 155, 58, 58, '#ffd5a1');
+    for (let i = 0; i < 7; i++) {
+      const x = ((i * 139 + 880 - scenery % 880) % 880) - 80;
+      const y = 175 + (i * 57) % 175;
+      ellipse(x, y, 61, 8, '#ffd8c743');
+      ellipse(x + 24, y - 7, 37, 10, '#ffd8c743');
+    }
+    for (const [base, height, color, offset] of [[404, 75, '#77476f', 0], [450, 62, '#403153', 55]]) {
+      ctx.beginPath();
+      ctx.moveTo(-140, 450);
+      for (let i = -1; i < 9; i++) {
+        ctx.lineTo(i * 110 - offset, base - height * (i % 2 !== 0 ? 1 : .22));
+      }
+      ctx.lineTo(850, 450);
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
+  }
+
+  function rider(x, y, time) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(Math.max(-.25, Math.min(.25, speed / 850)));
+    ctx.save();
+    ctx.rotate(Math.sin(time * .012) * .35);
+    ellipse(-22, -9, 36, 12, '#a3f0ff');
+    ellipse(-25, -5, 28, 8, '#66bdde');
+    ctx.restore();
+    ellipse(-7, 7, 33, 22, '#929ac7');
+    ellipse(-25, 24, 9, 13, '#777fae');
+    ellipse(10, 25, 9, 13, '#777fae');
+    ellipse(22, 3, 21, 21, '#bac4e7');
+    ellipse(12, 4, 13, 17, '#858cb8');
+    ellipse(33, 0, 3, 3, '#241a37');
+    ctx.strokeStyle = '#bac4e7';
+    ctx.lineWidth = 9;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(36, 11);
+    ctx.quadraticCurveTo(49, 37, 56, 20);
+    ctx.stroke();
+    ellipse(-6, -12, 23, 8, '#653c82');
+    ellipse(-13, -23, 14, 14, '#f29142');
+    ellipse(-1, -35, 18, 15, '#ffad4b');
+    ellipse(-14, -46, 6, 6, '#f29142');
+    ellipse(9, -47, 6, 6, '#f29142');
+    ellipse(9, -30, 10, 7, '#fff0cc');
+    ellipse(6, -37, 2, 2, '#291b32');
+    ellipse(17, -33, 3, 2, '#291b32');
+    ctx.strokeStyle = '#59304b';
+    ctx.lineWidth = 2.5;
+    for (const [x, y] of [[-13, -37], [-11, -32], [-4, -47], [-20, -23]]) {
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + 6, y + 3);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawDrone(x, y) {
+    ctx.fillStyle = '#ff9258';
+    ctx.fillRect(x + 23, y - 2, 24, 4);
+    ctx.fillStyle = '#2c2340';
+    ctx.beginPath();
+    ctx.moveTo(x - 29, y);
+    ctx.lineTo(x + 22, y - 21);
+    ctx.lineTo(x + 12, y);
+    ctx.lineTo(x + 22, y + 21);
+    ctx.closePath();
+    ctx.fill();
+    ellipse(x - 9, y, 5, 3, '#ffbc71');
+  }
+
+  function begin() {
+    state = 'flying';
+    score = 0;
+    y = 216;
+    speed = -180;
+    spawn = .4;
+    drones.length = 0;
+    byId('score').textContent = score;
+    start.textContent = 'Заново';
+    status.textContent = 'Уворачивайся от дронов.';
+  }
+
+  function flap() {
+    if (state === 'flying') speed = -238;
+    else if (state === 'idle' || performance.now() - crashedAt > 400) begin();
+  }
+
+  function crash() {
+    state = 'crashed';
+    crashedAt = performance.now();
+    start.textContent = 'Ещё полёт';
+    status.textContent = 'Полёт окончен. Попробуй ещё раз.';
+  }
+
+  function update(dt) {
+    speed += 475 * dt;
+    y += speed * dt;
+    if (y < 53) {
+      y = 53;
+      speed = 0;
+    }
+    if (y > 411) {
+      crash();
+      return;
+    }
+    spawn -= dt;
+    if (spawn <= 0) {
+      drones.push({ x: 770, y: 80 + Math.random() * 292, passed: false });
+      spawn = Math.max(.85, 1.7 - score * .03);
+    }
+    for (const drone of drones) {
+      drone.x -= (245 + Math.min(score, 20) * 5) * dt;
+      if (Math.abs(drone.x - 169) < 52 && Math.abs(drone.y - (y - 5)) < 36) {
+        crash();
+        return;
+      }
+      if (drone.x < 104 && !drone.passed) {
+        drone.passed = true;
+        byId('score').textContent = ++score;
+      }
+    }
+    while (drones.length && drones[0].x < -55) drones.shift();
+  }
+
+  function frame(time) {
+    const dt = Math.min((time - previous) / 1000, .04);
+    previous = time;
+    if (state === 'flying') update(dt);
+    scenery += dt * (state === 'flying' ? 65 : 12);
+    landscape();
+    if (state === 'idle') {
+      drawDrone(455, 205);
+      drawDrone(585, 272);
+      rider(163, 216 + Math.sin(time / 430) * 8, time);
+      rider(282, 286 + Math.sin(time / 460) * 7, time + 160);
+    } else {
+      for (const drone of drones) drawDrone(drone.x, drone.y);
+      if (state === 'crashed') {
+        ellipse(165, y - 5, 46, 35, '#ff895788');
+        ellipse(165, y - 5, 24, 19, '#ffdb91');
+      } else rider(163, y, time);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  start.addEventListener('click', () => {
+    begin();
+    start.blur();
+  });
+  canvas.addEventListener('pointerdown', flap);
+  document.addEventListener('keydown', event => {
+    if (!['Space', 'ArrowUp'].includes(event.code) || event.target.closest('input, button')) return;
+    event.preventDefault();
+    if (!event.repeat) flap();
+  });
+  requestAnimationFrame(frame);
+</script>
+</body>
+</html>
